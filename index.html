@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="es">
+    <audio id="music" autoplay muted>
+  <source src="Te amo y más - El Libro de la Vida_1757779652284.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+  document.addEventListener("click", function() {
+    let audio = document.getElementById("music");
+    audio.muted = false;
+    audio.play();
+  });
+</script>
+
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Corazón + "TE AMO" (alineado al nivel solicitado)</title>
+<style>
+  html,body { height:100%; margin:0; background:#d11; display:flex; align-items:center; justify-content:center; }
+  canvas { border-radius:12px; box-shadow:0 8px 30px rgba(0,0,0,0.35); background:transparent; }
+  #controls { position:fixed; top:12px; left:12px; color:#fff; font-family:Arial,Helvetica,sans-serif; z-index:10; }
+  button { margin-right:8px; }
+  input { width:140px; }
+  label { font-size:14px; }
+</style>
+</head>
+<body>
+<div id="controls">
+  <button id="morph">Formar "TE AMO"</button>
+  <button id="heart">Volver a corazón</button>
+  <label style="margin-left:8px">Texto: <input id="texto" value="TE AMO" /></label>
+</div>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: true });
+  const DPR = Math.max(1, window.devicePixelRatio || 1);
+
+  function resize(){ 
+    canvas.width = Math.min(window.innerWidth-40, 1300) * DPR;
+    canvas.height = Math.min(window.innerHeight-40, 1000) * DPR;
+    canvas.style.width = (canvas.width/DPR) + 'px';
+    canvas.style.height = (canvas.height/DPR) + 'px';
+    center.x = canvas.width/2; center.y = canvas.height/2;
+    rebuild();
+  }
+  window.addEventListener('resize', resize);
+  const center = { x:0, y:0 };
+
+  // PARAMS (ajustados: mayor corazón y densidad)
+  const HEART_SCALE_MULT = 2.6; // <-- corazón más grande (antes 2.0)
+  const NUM_PARTICLES = 1400;   // más partículas para cubrir mejor el corazón
+  const HEART_RING_COUNT = 180;
+  const PARTICLE_SIZE = 7 * DPR; // partícula ligeramente más grande
+
+  const textInput = document.getElementById('texto');
+  const btnMorph = document.getElementById('morph');
+  const btnHeart = document.getElementById('heart');
+
+  // offscreen canvas para el texto
+  const textCanvas = document.createElement('canvas');
+  const tctx = textCanvas.getContext('2d');
+
+  function heartParam(t, scale=1) {
+    const x = 16*Math.pow(Math.sin(t),3);
+    const y = 13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t);
+    return { x: x*scale, y: -y*scale };
+  }
+
+  function drawSmallHeart(ctx, x, y, size) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size/100, size/100);
+    ctx.beginPath();
+    ctx.moveTo(0, 30);
+    ctx.bezierCurveTo(-25, -10, -50, -10, -50, 20);
+    ctx.bezierCurveTo(-50, 45, -25, 70, 0, 90);
+    ctx.bezierCurveTo(25, 70, 50, 45, 50, 20);
+    ctx.bezierCurveTo(50, -10, 25, -10, 0, 30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // heart ring (decorativo / base)
+  let heartRing = [];
+  function buildHeartRing() {
+    heartRing = [];
+    const scaleBase = Math.min(canvas.width, canvas.height)/80 * DPR;
+    const scale = scaleBase * HEART_SCALE_MULT;
+    for (let i=0;i<HEART_RING_COUNT;i++){
+      const t = i/HEART_RING_COUNT * Math.PI*2;
+      const p = heartParam(t, scale);
+      heartRing.push({ x: center.x + p.x, y: center.y + p.y });
+    }
+  }
+
+  class Particle {
+    constructor(x,y,target=null){
+      this.x = x; this.y = y;
+      this.vx = (Math.random()-0.5)*2;
+      this.vy = (Math.random()-0.5)*2;
+      this.size = (Math.random()*0.8 + 0.6) * PARTICLE_SIZE;
+      this.target = target;
+      this.color = 'rgba(255,200,230,0.95)';
+      this.phase = Math.random()*1000;
+    }
+    update(dt){
+      if (this.target) {
+        const tx = this.target.x + (Math.random()-0.5)*1.6*DPR;
+        const ty = this.target.y + (Math.random()-0.5)*1.6*DPR;
+        const lerp = 0.09 + 0.04*Math.sin(this.phase*0.01);
+        this.x += (tx - this.x) * lerp;
+        this.y += (ty - this.y) * lerp;
+      } else {
+        this.x += Math.sin(this.phase*0.02)*0.3;
+        this.y += Math.cos(this.phase*0.015)*0.3;
+      }
+      this.phase += 1 + Math.random()*0.8;
+    }
+    draw(ctx){
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      const s = this.size * (0.92 + 0.08*Math.sin(this.phase*0.07));
+      ctx.fillStyle = this.color;
+      drawSmallHeart(ctx, 0, 0, s*0.85);
+      ctx.restore();
+    }
+  }
+
+  let particles = [];
+  function createParticles() {
+    particles = [];
+    for (let i=0;i<NUM_PARTICLES;i++){
+      const ringIdx = i % heartRing.length;
+      const base = heartRing[ringIdx];
+      const x = base.x + (Math.random()-0.5) * 70 * DPR;
+      const y = base.y + (Math.random()-0.5) * 70 * DPR;
+      particles.push(new Particle(x,y));
+    }
+  }
+
+  // Build text targets and offset them to match la línea azul que mostraste
+  function buildTextTargets(text) {
+    // tamaño del bloque de texto relativo al canvas
+    const w = Math.floor(canvas.width * 0.65);
+    const h = Math.floor(canvas.height * 0.26);
+    textCanvas.width = w;
+    textCanvas.height = h;
+    tctx.clearRect(0,0,w,h);
+
+    const fontSize = Math.floor(h * 0.68);
+    tctx.fillStyle = 'white';
+    tctx.textBaseline = 'middle';
+    tctx.textAlign = 'center';
+    tctx.font = `bold ${fontSize}px Arial, sans-serif`;
+    tctx.fillText(text, w/2, h/2);
+
+    const img = tctx.getImageData(0,0,w,h).data;
+    const gap = Math.max(2, Math.round(5 * DPR));
+    const pts = [];
+    for (let y=0;y<h; y+=gap){
+      for (let x=0;x<w; x+=gap){
+        const idx = (y*w + x)*4;
+        const alpha = img[idx+3];
+        if (alpha > 128) {
+          const cx = center.x + (x - w/2);
+          const cy = center.y + (y - h/2);
+          pts.push({ x: cx, y: cy });
+        }
+      }
+    }
+
+    // Ajuste de desplazamiento vertical para que el texto quede justo en el nivel de la línea azul
+    // (valor calibrado para la imagen: mueve el texto hacia arriba, pero menos que antes)
+    const textOffsetY = - Math.min(canvas.width, canvas.height) / 20 * DPR; // <-- Nivel solicitado
+    for (let p of pts) p.y += textOffsetY;
+
+    return pts;
+  }
+
+  let textTargets = [];
+  function assignTextTargets(text) {
+    textTargets = buildTextTargets(text);
+    const nTargets = textTargets.length;
+    const idxs = [...Array(particles.length).keys()];
+    for (let i=idxs.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [idxs[i], idxs[j]] = [idxs[j], idxs[i]];
+    }
+    for (let i=0;i<particles.length;i++){
+      if (i < nTargets) {
+        particles[idxs[i]].target = textTargets[i];
+        particles[idxs[i]].color = 'rgba(255,245,250,0.98)';
+      } else {
+        const heartPos = heartRing[i % heartRing.length];
+        particles[idxs[i]].target = { x: heartPos.x + (Math.random()-0.5)*26*DPR, y: heartPos.y + (Math.random()-0.5)*26*DPR };
+        particles[idxs[i]].color = 'rgba(255,185,215,0.9)';
+      }
+    }
+  }
+
+  function assignHeartTargets() {
+    for (let i=0;i<particles.length;i++){
+      const hr = heartRing[i % heartRing.length];
+      particles[i].target = { x: hr.x + (Math.random()-0.5)*48*DPR, y: hr.y + (Math.random()-0.5)*48*DPR };
+      particles[i].color = 'rgba(255,165,200,0.92)';
+    }
+  }
+
+  function rebuild() {
+    buildHeartRing();
+    if (particles.length === 0) {
+      createParticles();
+    } else {
+      for (let i=0;i<particles.length;i++){
+        particles[i].x = center.x + (Math.random()-0.5)*(canvas.width*0.25);
+        particles[i].y = center.y + (Math.random()-0.5)*(canvas.height*0.25);
+      }
+    }
+    assignHeartTargets();
+  }
+
+  function drawHeartRingDecor(ctx) {
+    for (let i=0;i<heartRing.length;i++){
+      const p = heartRing[i];
+      ctx.save();
+      ctx.globalAlpha = 0.20 + 0.18*Math.sin(i + Date.now()*0.001);
+      ctx.fillStyle = 'rgba(255,120,160,0.85)';
+      drawSmallHeart(ctx, p.x, p.y, 26*DPR);
+      ctx.restore();
+    }
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = (now - last) / 16.666;
+    last = now;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // dibujo decorativo
+    drawHeartRingDecor(ctx);
+
+    // partículas
+    for (let i=0;i<particles.length;i++){
+      particles[i].update(dt);
+      particles[i].draw(ctx);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // UI
+  btnMorph.addEventListener('click', ()=>{
+    const txt = (textInput.value || 'TE AMO').toUpperCase();
+    assignTextTargets(txt);
+  });
+  btnHeart.addEventListener('click', ()=>{
+    assignHeartTargets();
+  });
+
+  resize();
+  requestAnimationFrame(loop);
+
+  textInput.addEventListener('keydown', (e)=>{
+    if (e.key === 'Enter') btnMorph.click();
+  });
+
+  // Inicio: morph inicial
+  setTimeout(()=> {
+    assignTextTargets(textInput.value || 'TE AMO');
+  }, 1000);
+
+})();
+</script>
+</body>
+</html>
